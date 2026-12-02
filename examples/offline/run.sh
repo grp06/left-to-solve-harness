@@ -11,8 +11,8 @@ q offer demo --brief "$example_dir/demo.lean" --lane points \
   --p-route 0.95 --p-first 0.8 --write 3 --verify 2 \
   --basis "The target is True" --next "Use trivial"
 q competition demo --clear --source "$example_dir/replay.json"
-q rank
-q assign demo worker-1 --budget 5
+q rank --mode first-proof
+q next worker-1
 q prompt demo
 q artifact demo worker-1 "$example_dir/demo.lean"
 q replay "$example_dir/replay.json"

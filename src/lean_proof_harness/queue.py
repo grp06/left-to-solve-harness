@@ -22,6 +22,12 @@ TERMINAL = {"published", "merged", "credited"}
 EXACT_BLOCKS = {"exact proof PR open", "exact proof already merged", "exact proof already submitted"}
 REDUCTION_BLOCKS = {"reduction-complete": "registered reduction already complete",
                     "reduction-unknown": "registered reduction status unknown"}
+MODE_BUDGETS = {"first-proof": 20, "points": 30, "hard": 60}
+MODE_INSTRUCTIONS = {
+    "first-proof": "Take the shortest credible route to an accepted proof. If the route stalls, save the exact goal and stop.",
+    "points": "Use the time budget to finish and check this proof. If the route no longer fits, save the blocker so the queue can move on.",
+    "hard": "Start with the named milestone. Aim for a full proof or save a checked lemma, counterexample, or reduction with its exact scope.",
+}
 
 
 def identifier(value):
@@ -157,6 +163,8 @@ def offer(conn, a):
         value = getattr(a, label)
         if not 0 <= value <= 1:
             raise ValueError(f"{label} must be in [0, 1]")
+    if a.p_milestone is not None and (a.lane != "hard" or not 0 <= a.p_milestone <= 1):
+        raise ValueError("--p-milestone must be in [0, 1] and is for the hard lane")
     if a.points <= 0 or not 0 < a.write + a.verify < 1e6 or min(a.write, a.verify) <= 0:
         raise ValueError("price and writing/verification minutes must be positive and finite")
     if a.brief:
@@ -174,6 +182,8 @@ def offer(conn, a):
         review = ready_review(a.scout_review, a.id, row["source"]["text"])
         row["scout_review"] = review
         next_step = review["next"]
+    if a.lane == "hard" and not next_step.strip():
+        raise ValueError("give the hard target a concrete first milestone")
     if (row["state"] == "assigned" and a.lane == "hard" and row.get("lane") != "hard"
             and sum(r["state"] == "assigned" and r["lane"] == "hard" for r in records(conn)) >= a.hard_slots):
         raise ValueError("all hard-problem slots are occupied")
@@ -181,10 +191,12 @@ def offer(conn, a):
     prior = row.get("price", {})
     same_quote = prior.get("points") == a.points and prior.get("source") == price_source
     checked_at = prior["checked_at"] if not a.at and same_quote else observation_time(a.at)
+    estimates = {"p_route": a.p_route, "p_first": a.p_first, "write_min": a.write,
+                 "verify_min": a.verify, "basis": a.basis}
+    if a.p_milestone is not None:
+        estimates["p_milestone"] = a.p_milestone
     row.update(lane=a.lane, price={"points": a.points, "checked_at": checked_at,
-                                  "source": price_source},
-               estimates={"p_route": a.p_route, "p_first": a.p_first, "write_min": a.write,
-                          "verify_min": a.verify, "basis": a.basis}, next_step=next_step)
+                                  "source": price_source}, estimates=estimates, next_step=next_step)
     add_event(row, "estimate", price=row["price"], estimates=row["estimates"],
               **({"scout_review": row["scout_review"]} if a.scout_review else {}))
     save(conn, row)
@@ -264,6 +276,46 @@ def ranked(row, at, max_age, screening, race_observations=None):
             "next_step": row["next_step"], **race_fields}
 
 
+def mode_rank(row, mode, budget):
+    e = row["estimates"]
+    minutes = e["write_min"] + e["verify_min"]
+    has_route = e["p_route"] and e["p_first"]
+    if mode == "first-proof":
+        score = 60 * e["p_route"] / minutes
+        block = "hard lane" if row["lane"] == "hard" else None
+    elif mode == "hard":
+        score = e.get("p_milestone", e["p_route"])
+        has_route = score > 0
+        block = "target is outside the hard lane" if row["lane"] != "hard" else None
+    else:
+        score = row["before_exact_pr_gate"]
+        block = None
+    if not block and mode != "hard" and minutes > budget:
+        block = "estimated proof and check time exceeds the attempt budget"
+    if not block and not has_route:
+        block = "route has no positive eligibility estimate"
+    row.update(mode=mode, mode_score=score, mode_block=block)
+    return row
+
+
+def rank_queue(conn, rows, a, at, observations):
+    ranks = [ranked(row, at, a.max_age, get_screening(conn, row["id"]), observations) for row in rows]
+    show_all = getattr(a, "all", False)
+    if a.mode is None:  # Preserve the original points leaderboard for existing callers.
+        if not show_all:
+            ranks = [row for row in ranks if row["state"] == "queued" and row["block"] is None]
+        return sorted(ranks, key=lambda row: (row["block"] is not None, -(row["points_per_worker_hour"] or 0), row["id"]))
+
+    budget = a.budget or MODE_BUDGETS[a.mode]
+    ranks = [mode_rank(row, a.mode, budget) for row in ranks]
+    if not show_all:
+        ranks = [row for row in ranks if row["state"] == "queued" and not (row["block"] or row["mode_block"])]
+    return sorted(ranks, key=lambda row: (
+        bool(row["block"] or row["mode_block"]), -row["mode_score"],
+        row["estimates"]["write_min"] + row["estimates"]["verify_min"], row["id"],
+    ))
+
+
 def competition(conn, a):
     row = get(conn, a.id)
     if not (a.clear or a.open or a.merged) or (a.clear and (a.open or a.merged)):
@@ -341,7 +393,11 @@ def assign(conn, a):
         return prevented(conn, row, block, a, [c["open"], c["merged"]] if c else [])
     if block:
         raise ValueError(block)
-    if not (row["estimates"]["p_first"] and row["estimates"]["p_route"]):
+    mode = getattr(a, "mode", None)
+    estimates = row["estimates"]
+    has_route = (estimates.get("p_milestone", estimates["p_route"]) if mode == "hard"
+                 else estimates["p_first"] and estimates["p_route"])
+    if not has_route:
         raise ValueError("update proof or first-eligibility estimates before assigning")
     active = [r for r in records(conn) if r["state"] == "assigned"]
     if any(r["worker"] == a.worker for r in active):
@@ -352,10 +408,33 @@ def assign(conn, a):
         raise ValueError("all hard-problem slots are occupied")
     assignment = {"at": now(), "worker": a.worker, "thread": a.thread,
                   "budget_min": a.budget, "sequence": 1 + sum(e["event"] == "assign" for e in row["history"])}
+    if mode:
+        assignment["mode"] = mode
     row.update(state="assigned", worker=a.worker, assignment=assignment)
     add_event(row, "assign", assignment=assignment)
     save(conn, row)
     return {"id": row["id"], "state": row["state"], "assignment": assignment}
+
+
+def assign_next(conn, a, at, observations):
+    rows = records(conn)
+    active = [row for row in rows if row["state"] == "assigned"]
+    for row in active:
+        if row["worker"] == a.worker:
+            if row["assignment"].get("mode") != a.mode:
+                raise ValueError(f"{a.worker} already owns {row['id']}. Finish or stop it before changing modes.")
+            a.id = row["id"]
+            return assign(conn, a)
+    if len(active) >= a.slots:
+        raise ValueError("all proof slots are occupied")
+    ranks = rank_queue(conn, rows, a, at, observations)
+    if sum(row["lane"] == "hard" for row in active) >= a.hard_slots:
+        ranks = [row for row in ranks if row["lane"] != "hard"]
+    if not ranks:
+        return {"refused": f"no eligible {a.mode} target with an available slot", "mode": a.mode}
+    a.id = ranks[0]["id"]
+    a.budget = a.budget or MODE_BUDGETS[a.mode]
+    return assign(conn, a)
 
 
 def stop_or_requeue(conn, a):
@@ -678,6 +757,8 @@ def prompt(conn, a):
     if row["state"] != "assigned":
         raise ValueError("reserve a worker slot before generating its prompt")
     assignment = row["assignment"]
+    mode = assignment.get("mode")
+    guidance = f"{MODE_INSTRUCTIONS[mode]}\n" if mode else ""
     inbox = a.db.parent / "worker-inbox" / a.id / str(assignment["sequence"])
     inbox.mkdir(parents=True, exist_ok=True)
     source = inbox / "target.txt"
@@ -697,6 +778,7 @@ def prompt(conn, a):
         f"Read the preserved target at {source}.\n"
         f"{prior_art}"
         f"Time budget: {assignment['budget_min']} minutes. Start with: {row['next_step']}\n"
+        f"{guidance}"
         "Compare prior results to every hypothesis and quantifier of this target. Use the pinned "
         "Lean project and report any counterexample screen with its domain, or a checked implication "
         "from smaller claims with the local proof and checker output. Coordinate any Lean runs "
@@ -771,6 +853,7 @@ def parser():
     offer_p.add_argument("--at", help="price observation time")
     for name in ("p-route", "p-first", "write", "verify"):
         offer_p.add_argument(f"--{name}", type=float, required=True)
+    offer_p.add_argument("--p-milestone", type=float, help="chance of reaching the first hard-lane milestone")
     offer_p.add_argument("--basis", required=True)
     route = offer_p.add_mutually_exclusive_group(required=True)
     route.add_argument("--next", help="first Lean step for the worker")
@@ -788,7 +871,16 @@ def parser():
     desk.add_argument("--at")
     rank = sub.add_parser("rank", help="show scores and eligibility")
     rank.add_argument("--all", action="store_true")
-    rank.add_argument("--race-journal", type=Path, help="apply an additional race adjustment from an ops JSONL journal")
+    next_p = sub.add_parser("next", help="reserve the highest-ranked eligible target for a worker")
+    next_p.add_argument("worker")
+    next_p.add_argument("--thread")
+    for command in (rank, next_p):
+        default_mode = "first-proof" if command is next_p else None
+        command.add_argument("--mode", choices=MODE_BUDGETS, default=default_mode,
+                             help="selection objective (default: first-proof)" if default_mode
+                             else "preview a mode instead of the points leaderboard")
+        command.add_argument("--budget", type=natural, help="set the attempt budget in minutes")
+        command.add_argument("--race-journal", type=Path, help="apply a points race adjustment from an ops JSONL journal")
     sub.add_parser("pending", help="show existing assignments, checked proofs, and pending merges/credit")
     assign_p = sub.add_parser("assign", help="atomically reserve a local proof-worker slot")
     assign_p.add_argument("id")
@@ -849,6 +941,8 @@ def parser():
 def run(a):
     if a.command == "replay":
         return replay(a)
+    if a.command == "rank" and a.budget is not None and a.mode is None:
+        raise ValueError("choose --mode when previewing an attempt budget")
     a.db = a.db.expanduser().resolve()
     if hasattr(a, "id"):
         identifier(a.id)
@@ -871,10 +965,9 @@ def run(a):
         if a.command == "pending":
             keys = ("id", "state", "worker", "assignment", "candidate", "competition", "publication", "next_step")
             return [{k: r[k] for k in keys} for r in records(conn) if r["state"] not in {"queued", "credited"}]
-        rows = [ranked(r, at, a.max_age, get_screening(conn, r["id"]), observations) for r in records(conn)]
-        if not a.all:
-            rows = [r for r in rows if r["state"] == "queued" and r["block"] is None]
-        return sorted(rows, key=lambda r: (r["block"] is not None, -(r["points_per_worker_hour"] or 0), r["id"]))
+        if a.command == "next":
+            return assign_next(conn, a, now(), observations)
+        return rank_queue(conn, records(conn), a, now(), observations)
 
 
 def main(argv=None):

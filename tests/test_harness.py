@@ -31,11 +31,14 @@ class Tests(unittest.TestCase):
             return json.loads(result.stdout)
         return result.stderr
 
-    def offer(self, problem, lane="points", points="60", expect_clear=True):
+    def offer(self, problem, lane="points", points="60", expect_clear=True, *,
+              write="20", verify="10", p_route="0.5", p_first="0.8", milestone=None,
+              next_step="Inspect source"):
+        extra = ("--p-milestone", milestone) if milestone is not None else ()
         self.call("offer", problem, "--statement", f"theorem {problem} : True",
                   "--lane", lane, "--points", points, "--price-source", str(self.evidence),
-                  "--p-route", "0.5", "--p-first", "0.8", "--write", "20", "--verify", "10",
-                  "--basis", "Known local bridge", "--next", "Inspect source")
+                  "--p-route", p_route, "--p-first", p_first, "--write", write, "--verify", verify,
+                  "--basis", "Known local bridge", "--next", next_step, *extra)
         if expect_clear:
             self.call("competition", problem, "--clear", "--source", str(self.evidence))
 
@@ -97,6 +100,63 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call("metrics")["duplicate_assignment_attempts_prevented"], 1)
         self.offer("X.root.variant", points="100", expect_clear=False)
         self.assertEqual(self.call("show", "X.root.variant")["competition"]["open"], [123])
+
+    def test_modes_choose_different_routes_and_keep_partial_checks_distinct(self):
+        self.offer("Quick", points="10", write="4", verify="1", p_route="0.9")
+        self.offer("Valuable", points="100", write="12", verify="3", p_route="0.8")
+        self.offer("TooLong", points="1000", write="35", verify="10")
+        self.offer("BigQuestion", lane="hard", write="100", p_route="0", p_first="0",
+                   milestone="0.9", next_step="Prove the finite bridge lemma")
+        self.offer("LegacyHard", lane="hard", p_route="0.6")
+        self.offer("Duplicate", points="1000", write="1", verify="1")
+        self.call("competition", "Duplicate", "--open", "42", "--source", str(self.evidence))
+
+        self.assertEqual([row["id"] for row in self.call("rank", "--mode", "first-proof")],
+                         ["Quick", "Valuable"])
+        self.assertEqual(self.call("rank", "--mode", "points")[0]["id"], "Valuable")
+        self.assertEqual(self.call("rank", "--mode", "points", "--budget", "60")[0]["id"], "TooLong")
+        self.assertEqual([row["id"] for row in self.call("rank", "--mode", "hard")],
+                         ["BigQuestion", "LegacyHard"])
+        self.assertEqual(self.call("rank")[0]["id"], "TooLong")
+        all_first = {row["id"]: row for row in self.call("rank", "--mode", "first-proof", "--all")}
+        self.assertIn("budget", all_first["TooLong"]["mode_block"])
+        self.assertEqual(all_first["Duplicate"]["block"], "exact proof PR open")
+
+        first = self.call("next", "new-worker")
+        self.assertEqual(first["id"], "Quick")
+        self.assertEqual(first["assignment"]["mode"], "first-proof")
+        self.assertEqual(first["assignment"]["budget_min"], 20)
+        self.assertEqual(self.call("next", "new-worker"), first)
+        self.assertIn("before changing modes", self.call("next", "new-worker", "--mode", "points", expected=1))
+        points = self.call("next", "ranked-worker", "--mode", "points", "--budget", "25")
+        self.assertEqual((points["id"], points["assignment"]["mode"], points["assignment"]["budget_min"]),
+                         ("Valuable", "points", 25))
+        hard = self.call("next", "research-worker", "--mode", "hard")
+        self.assertEqual((hard["id"], hard["assignment"]["mode"], hard["assignment"]["budget_min"]),
+                         ("BigQuestion", "hard", 60))
+        self.assertIn("refused", self.call("next", "another-worker", "--mode", "hard", expected=2))
+        prompt = subprocess.check_output([*CLI, "queue", "--db", str(self.db), "prompt", "BigQuestion"], text=True)
+        self.assertIn("finite bridge lemma", prompt)
+        self.assertIn("checked lemma, counterexample, or reduction", prompt)
+        self.call("note", "BigQuestion", "implication", "Checked just the bridge", "--evidence", str(self.evidence))
+        self.call("stop", "BigQuestion", "--reason", "milestone reached", "--next", "Work on the converse")
+        self.assertEqual(self.call("next", "research-worker", "--mode", "hard")["id"], "LegacyHard")
+        self.assertIsNone(self.call("show", "BigQuestion")["accepted"])
+        self.assertEqual(self.call("metrics")["checked_unpublished_quotes"], {})
+
+    def test_next_workers_atomically_take_distinct_targets(self):
+        self.offer("Fast", write="4", verify="1")
+        self.offer("Second", write="10", verify="2")
+
+        def reserve(worker):
+            return subprocess.run([*CLI, "queue", "--db", str(self.db), "next", worker],
+                                  capture_output=True, text=True)
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(reserve, ["worker-a", "worker-b"]))
+        self.assertEqual([result.returncode for result in results], [0, 0])
+        self.assertEqual({json.loads(result.stdout)["id"] for result in results}, {"Fast", "Second"})
+        self.assertIn("refused", self.call("next", "worker-c", expected=2))
 
     def test_concurrent_assignment_and_idempotence(self):
         self.offer("X")

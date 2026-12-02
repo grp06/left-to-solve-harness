@@ -2,19 +2,39 @@
 
 ## Give this to your coding agent
 
-Paste this into your coding agent to start a proof attempt. Free Parallel search is built in, so you can start without an account or API key.
+Pick one prompt and paste it into your coding agent. I'd start with **Get my first proof**. All three can use free Parallel search as soon as the harness is installed.
+
+### Get my first proof
 
 ```text
-Take one Left to Solve problem and make a real Lean proof attempt.
+Help me get one checker-accepted Lean proof on Left to Solve.
 
-Clone https://github.com/grp06/lean-proof-harness and install it in a virtualenv using the README. Read https://lefttosolve.com/join.txt, then open https://lefttosolve.com/#problems. Sort by Easiest first and pick the first open problem that already has a Lean statement and a concrete route you can try.
+Clone https://github.com/grp06/lean-proof-harness and install it in a virtualenv. Read https://lefttosolve.com/join.txt and follow the README section "Take a target through the harness." At https://lefttosolve.com/#problems, sort by Easiest first. Shortlist a few targets with an existing Lean statement and a concrete route, like a lemma you can apply or a small finite case you can check. Screen the exact IDs and add the eligible ones to the queue.
 
-Read the problem's brief at https://lefttosolve.com/p/<exact-id>/agent.txt. Use `lean-proof screen` with a fresh Open Math Agents checkout to check whether the target is still available. If someone has already solved that exact problem or has a proof PR open, move to the next one.
-
-Start with the prior work in the brief. Run `lean-proof scout search` to look for a useful theorem, Lean proof, or counterexample, then use `lean-proof scout extract` to read the best sources. The scout uses free Parallel MCP when there is no API key. If search is unavailable, keep working from the brief and local Lean libraries. If you hit the free limit, point me to the README's MCP sign-in instructions or https://platform.parallel.ai for more access.
-
-Write the proof and run `lean-proof check` using the pinned Lean setup in the README. Reuse a local cache if you can. Give me a heads-up before a first Lean and Mathlib download, which is about 5 to 10 GB. Keep this first attempt local. Show me the problem link, the proof file, and the checker result. If you get stuck, save your attempt and tell me the exact Lean goal or setup step that blocked you.
+Run lean-proof queue next worker-1 for a quick route with a good chance of working. Try the proof, run the checker, and stop once one proof is accepted. If a route stalls, save the exact Lean goal, stop that attempt, and try the next eligible target. Spend up to 45 minutes total unless I gave you a budget. Pass --budget if you have less than 20 minutes left. Use the brief and local libraries first, then try the free Parallel scout if you need a source. Keep the work local and show me the problem link, proof file, and checker result or blocker.
 ```
+
+### Score points
+
+```text
+Help me get as many Left to Solve points as I can in one hour, or use the budget I gave you.
+
+Clone https://github.com/grp06/lean-proof-harness and install it in a virtualenv. Read https://lefttosolve.com/join.txt and follow the README section "Take a target through the harness." Browse https://lefttosolve.com/#problems, screen the exact IDs, and queue a shortlist with current points and honest estimates for writing, checking, and submitting first. Use prior work from the briefs and the free Parallel scout to test which proofs have a short, credible route.
+
+Use lean-proof queue next worker-1 --mode points and set --budget to the time left when you pick each attempt. Write and check the proofs yourself, and keep trying eligible targets until the time is up. Keep the work local and give me the checked files and handoff details for submission. Tell me which points are quoted and which have actually been credited. Ask me before claiming or publishing anything.
+```
+
+### Take on a hard problem
+
+```text
+Spend an hour making concrete progress on one hard, open Left to Solve problem.
+
+Clone https://github.com/grp06/lean-proof-harness and install it in a virtualenv. Read https://lefttosolve.com/join.txt and follow the README section "Take a target through the harness." Browse https://lefttosolve.com/#problems and screen a few genuinely open targets with existing Lean statements. For each credible route, use --lane hard and name one thing you could check in Lean this hour with --next. Estimate the chance of reaching it with --p-milestone. Use the problem brief and the free Parallel scout to look for the exact missing lemma, a useful witness, or a reduction to smaller claims.
+
+Use lean-proof queue next worker-1 --mode hard and work on that one target. Try to finish the proof. If that's out of reach, save a checked lemma, counterexample, or reduction, record it with queue note, and stop the attempt. A partial result stays separate from the full proof verdict. Keep everything local and show me the code, the check you ran, and what remains.
+```
+
+Reuse a pinned Lean cache if you have one. The first Lean and Mathlib download is about 5 to 10 GB. If Parallel reaches its free limit, keep going with the problem brief and local libraries. [Get more Parallel access](https://platform.parallel.ai/)
 
 ## How it works
 
@@ -124,15 +144,15 @@ export PARALLEL_API_KEY
    ```sh
    lean-proof queue offer "$id" --brief target.txt --lane points \
      --points "$quote" --price-source ".lean-proof/screen-1/$id.json" \
-     --p-route 0.6 --p-first 0.8 --write 25 --verify 10 \
+     --p-route 0.6 --p-first 0.8 --write 12 --verify 5 \
      --basis "The cited theorem covers the central case." \
      --scout-review .lean-proof/scout/ready-review.json
-   lean-proof queue rank
-   lean-proof queue assign "$id" worker-1 --budget 25
+   lean-proof queue rank --mode first-proof
+   lean-proof queue next worker-1
    lean-proof queue prompt "$id"
    ```
 
-   If you already have a local route, replace `--scout-review ...` with `--next "Try the named lemma against the pinned target"`. The prompt includes the first step and, when attached, the reviewed source and gap. The worker can drop `proof.lean` and its SHA-256 in the prompt's inbox for `lean-proof queue collect-ready`. You can also use `lean-proof queue artifact "$id" worker-1 path/to/proof.lean`.
+   If you already have a local route, replace `--scout-review ...` with `--next "Try the named lemma against the pinned target"`. If you queued multiple targets, use the ID returned by `queue next` when you ask for the prompt. The worker can drop `proof.lean` and its SHA-256 in the prompt's inbox for `lean-proof queue collect-ready`. You can also use `lean-proof queue artifact "$id" worker-1 path/to/proof.lean`. If the attempt stalls, record what happened and use `queue stop "$id" --reason "..." --next "..."` to free the slot.
 
 4. **Check the proof.** Use a trusted Open Math Agents checkout with the target and any merged statements it needs. The checker needs Bash, Elan, and GNU `timeout`. On macOS, install `coreutils` and make its `libexec/gnubin` available on `PATH` if needed.
 
@@ -147,9 +167,21 @@ export PARALLEL_API_KEY
 
 5. **Hand it off.** Refresh the screen and run `lean-proof queue ready-line "$id"` for the proof and receipt handoff. You handle worker launch, live claims, and publishing. Record the PR with `queue published`, then record `merged` and `credited` as they happen. `queue pending` and `queue metrics` show where things stand.
 
+## Choose a mode from the terminal
+
+| Mode | What it picks | Default attempt budget |
+| --- | --- | --- |
+| `first-proof` | The best chance of a complete proof per minute of writing and checking, from the regular lane | 20 minutes |
+| `points` | The best expected points per hour, including the chance of submitting first | 30 minutes |
+| `hard` | The hard-lane target with the strongest chance of reaching its first Lean milestone | 60 minutes |
+
+Use `lean-proof queue next worker-1` for first proof, or add `--mode points` or `--mode hard`. All three require fresh screening and an available worker slot. `--budget` overrides the attempt budget. First proof and points pick targets whose estimated writing and checking time fits. Hard mode uses the budget to work toward the milestone, even if the full proof will take longer. Set `--lane hard`, describe the milestone with `--next`, and estimate its likelihood with `--p-milestone` when you offer the target. For older hard offers, the harness uses the route probability until you add a milestone estimate.
+
+Use `lean-proof queue rank --mode first-proof`, `--mode points`, or `--mode hard` to preview the order. Pass the same `--budget` you intend to use with `next`. Add `--all` to see why a target was skipped. The plain `queue rank` command is still the points leaderboard. For a hard attempt that yields a partial result, save the Lean file and check output with `queue note "$id" implication "What the result establishes" --evidence PATH`. Use `queue checked` for the official receipt for the exact target.
+
 ## Ranking and tracking
 
-The rank uses quoted points, the chance of finishing the route, the chance of submitting first, and the minutes you expect to spend writing and verifying. Use `queue rank --all` to see why a target is blocked. If you supply an operations journal with `queue rank --race-journal journal.jsonl`, the harness also estimates competition during the remaining work and factors in publication delay. Keep that race risk out of your own first-submission estimate when using the journal. Each line needs an exact `target`, a timezone-aware `utc` timestamp, a `status`, and a `command` or `event`.
+If you pass `--race-journal journal.jsonl` to `queue rank` or `queue next --mode points`, the points estimate also accounts for competition during the remaining work and publication delay. Keep that race risk out of your own first-submission estimate when using the journal. Each line needs an exact `target`, a timezone-aware `utc` timestamp, a `status`, and a `command` or `event`.
 
 The default queue is `.lean-proof/queue.sqlite3`. Put `--db PATH` after `lean-proof queue` to run a separate queue. Keep the queue and its evidence paths together. The defaults are five active workers and one hard-problem slot. Set `--slots` and `--hard-slots` before the queue subcommand to change them.
 
