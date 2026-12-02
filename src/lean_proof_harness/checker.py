@@ -124,7 +124,8 @@ def run_check(args):
             clone_cache(cache_source, cache)
             environment = {key: value for key, value in os.environ.items()
                            if key not in {"OMA_FC_TEMPLATE", "OMA_FC_SHARED_SOURCES",
-                                          "OMA_CHECK_GIT_SOURCE", "LEAN_PATH", "LEAN_SRC_PATH"}}
+                                          "OMA_CHECK_GIT_SOURCE", "LEAN_PATH", "LEAN_SRC_PATH",
+                                          "PARALLEL_API_KEY"}}
             environment.update(OMA_FC=str(cache), ELAN_TOOLCHAIN=toolchain)
             environment["PATH"] = os.pathsep.join((str(installed), str(elan_home / "bin"), os.defpath
                                                   if "PATH" not in environment else environment["PATH"]))

@@ -1,31 +1,91 @@
 # Lean Proof Harness
 
-A local coordinator for Lean proofs, built during a [Left to Solve](https://lefttosolve.com/) run. It keeps a queue of exact proof targets, gives each target one worker at a time, and tracks the proof from first attempt through checking, submission, merge, and leaderboard credit.
+I built this during a [Left to Solve](https://lefttosolve.com/) run. We'd get a big list of Lean problems, and the first question was always the same. Which one is worth spending the next half hour on?
 
-Use it with human contributors or any agent that can read a prompt and write a Lean file. The CLI has no Python runtime dependencies. Live screening and checking use the [Open Math Agents](https://github.com/lefttosolve2/open-math-agents) catalog and checker.
+The harness keeps track of who's working on what, runs the official Lean checker, and records what got submitted, merged, and credited. The [Parallel](https://parallel.ai/) scout helps with the earlier part. Give it a public problem and it'll look for a paper, a Lean theorem, or a counterexample that changes your plan. Once you've read the source, you can hand the worker the citation, the gap, and the first thing to try in Lean.
 
-## Install
+## Get it running
 
-Use Python 3.10 or later on macOS or Linux. From the project directory:
+You'll need Python 3.10 or newer on macOS or Linux.
 
 ```sh
+git clone https://github.com/grp06/lean-proof-harness.git
+cd lean-proof-harness
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
 lean-proof --help
 ```
 
-## Try it offline
+If you want to see the queue and handoff first, run `sh examples/offline/run.sh`. It uses a temporary queue and a saved example verdict. You can use the queue and checker without a Parallel key.
 
-This creates a temporary queue, ranks one example, assigns it, generates a worker prompt, collects a proof by hash, and replays a synthetic verdict.
+## Try Parallel Search
 
-```sh
-sh examples/offline/run.sh
+### Set up your key
+
+Sign in to the [Parallel Platform](https://platform.parallel.ai/), open **API Keys**, and create a key. In Bash or Zsh, run this and paste the key when prompted. Your terminal hides it as you type, and the export is available in this shell session.
+
+```bash
+printf 'Parallel API key: '
+IFS= read -r -s PARALLEL_API_KEY
+printf '\n'
+export PARALLEL_API_KEY
 ```
 
-## Run a proof attempt
+If you already have a key in a password manager or a secret store, export it as `PARALLEL_API_KEY`. Each `scout search` makes one Advanced Search request. `scout extract` fetches the one or two URLs you pick. See [Parallel's pricing](https://docs.parallel.ai/getting-started/pricing).
 
-1. **Find a target and check for competition.** Install Git and `curl`, and authenticate a recent GitHub CLI (`gh`). Start with an exact target ID from Left to Solve. The screen saves the catalog quote, exact proof paths in matching PRs and on upstream `main`, and evidence of registered reductions with all hypotheses proved. Use a new output directory each time.
+### Search for a way into the problem
+
+Try this with [Erdős 306](https://www.erdosproblems.com/306). The problem starts with a positive rational whose denominator is squarefree, meaning it has no repeated prime factor.
+
+```sh
+mkdir -p .lean-proof/scout
+cat > .lean-proof/scout/erdos-306.txt <<'STATEMENT'
+Can every positive rational a/b with squarefree b be written as a finite sum of distinct reciprocals 1/n, where each n is the product of two distinct primes?
+STATEMENT
+
+lean-proof scout search erdos-306 \
+  --statement .lean-proof/scout/erdos-306.txt \
+  --ref https://www.erdosproblems.com/306 \
+  --query "Egyptian fractions semiprime denominators" \
+  --query "Erdos 306 Lean formalization" \
+  --output .lean-proof/scout/306-search.json
+cat .lean-proof/scout/306-search.json
+```
+
+Search adds the problem ID as a keyword query and gives Parallel the statement as context. One query for the underlying math and another for a Lean theorem or a witness usually give it more to work with. For a real attempt, use the exact public Lean statement and put its commit or version in `--ref`. Use a file containing only public math and the definitions needed to understand it. The statement, queries, and any `--focus` text go to the API.
+
+### Read the source before handing it off
+
+Find Li's paper (`arxiv.org/html/2609.32140v1`) in the numbered results. It was third when I ran this. Set `source_number` to its number in your results, which may come back in a different order. You can pass two numbers to Extract if you want to compare routes.
+
+```sh
+source_number=3
+lean-proof scout extract .lean-proof/scout/306-search.json "$source_number" \
+  --focus "Find the theorem, its hypotheses, and any remaining Lean dependency." \
+  --output .lean-proof/scout/306-extract.json
+cat .lean-proof/scout/306-extract.json
+```
+
+Li's paper gives a Lean route conditional on a Ramanujan inequality. Tang's Lean development uses two Rosser–Schoenfeld estimates as axioms. That's worth spotting before you hand off either route. If the route hinges on one inequality, run `scout search` again with that inequality as `--focus` and write to a new file. [Li's paper](https://arxiv.org/html/2609.32140v1) · [Tang's Lean development](https://github.com/Yuren-Tang/erdos-306)
+
+When you've checked the paper, write down what it buys you.
+
+```sh
+lean-proof scout review .lean-proof/scout/306-extract.json "$source_number" \
+  --status partial \
+  --citation "Shisheng Li, Theorem 1.1 and Formal verification" \
+  --applies "The Lean theorem covers the squarefree case given Ramanujan's inequality." \
+  --gap "The inequality is still an explicit hypothesis of the Lean theorem." \
+  --next "Locate a proof of the inequality with the exact range used in Lean." \
+  --output .lean-proof/scout/306-review.json
+```
+
+Use `partial` to save a lead with a gap you're still investigating and `ruled-out` to save why a route fails. Use `ready` when you've checked the assumptions and have a concrete first Lean step worth assigning. That review can go into the queue. Saved search, extract, and review files are reusable, and the CLI asks for a new output path each time.
+
+## Take a target through the harness
+
+1. **Screen the exact ID.** Install Git, `curl`, and an authenticated GitHub CLI (`gh`). The screen looks at the catalog, matching proof PRs, the upstream tree, and registered reductions. Start with a fresh checkout or fetch before screening. Use a new output directory each time.
 
    ```sh
    git clone --depth 1 --filter=blob:none https://github.com/lefttosolve2/open-math-agents.git
@@ -35,24 +95,26 @@ sh examples/offline/run.sh
    lean-proof queue screen-log .lean-proof/screen-1
    ```
 
-   An `eligible-before-claim` screen can support a local assignment for ten minutes by default. Treat inconclusive screens as a reason to recheck. Run `git -C open-math-agents fetch origin main` before a later screen to refresh the shallow clone. GitHub search and the catalog are snapshots. Follow the project's current [participant instructions](https://lefttosolve.com/join.txt) for claiming, credit, and submission.
+   The default window for an `eligible-before-claim` screen is ten minutes. Check again if the result is inconclusive or the window has expired. For claims and submissions, follow the current [Left to Solve instructions](https://lefttosolve.com/join.txt).
 
-2. **Rank work and reserve a worker.** Set `quote` to the observed point value and save the exact statement and source notes in `target.txt`. Use the matching screen file as quote evidence.
+2. **Look locally, then scout if you need a route.** `lean-proof match --repo open-math-agents --ref origin/main --output .lean-proof/matches.json` looks for similar Lean signatures in committed code. Add `--mathlib /path/to/mathlib` to include a local Mathlib checkout. When you find a good match, check the source revision, assumptions, and reuse terms. If the local search comes up empty, use Parallel to look for prior work outside those libraries.
+
+3. **Offer the work.** Put the exact target in `target.txt` and set `quote` to the point value from your screen. Use the same statement file for the scout and the offer. The queue checks the target ID and statement hash before attaching a ready review. The estimates below are examples. Update them based on what you've learned and how much writing and checking you expect.
 
    ```sh
    lean-proof queue offer "$id" --brief target.txt --lane points \
      --points "$quote" --price-source ".lean-proof/screen-1/$id.json" \
      --p-route 0.6 --p-first 0.8 --write 25 --verify 10 \
-     --basis "A known lemma appears to cover the central case" \
-     --next "Compare the lemma's assumptions to the exact target"
+     --basis "The cited theorem covers the central case." \
+     --scout-review .lean-proof/scout/ready-review.json
    lean-proof queue rank
    lean-proof queue assign "$id" worker-1 --budget 25
    lean-proof queue prompt "$id"
    ```
 
-   Prompts name an attempt-specific inbox. The worker can write `proof.lean` and its SHA-256 to `ready.sha256` there so `lean-proof queue collect-ready` can pick it up. For a direct handoff, use `lean-proof queue artifact "$id" worker-1 path/to/proof.lean`. Both paths preserve the bytes and release the worker slot.
+   If you already have a local route, replace `--scout-review ...` with `--next "Try the named lemma against the pinned target"`. The prompt includes the first step and, when attached, the reviewed source and gap. The worker can drop `proof.lean` and its SHA-256 in the prompt's inbox for `lean-proof queue collect-ready`. You can also use `lean-proof queue artifact "$id" worker-1 path/to/proof.lean`.
 
-3. **Run the pinned checker.** Use a trusted Open Math Agents checkout that contains the target and any merged statements or reductions it imports. It requires Git, Bash, Elan, and the upstream checker's command-line tools, including GNU `timeout` (on macOS, install `coreutils` and add its `libexec/gnubin` directory to `PATH` if needed). Follow the upstream setup instructions or reuse an existing cache at the commit specified by `data/catalog.json`.
+4. **Check the proof.** Use a trusted Open Math Agents checkout with the target and any merged statements it needs. The checker needs Bash, Elan, and GNU `timeout`. On macOS, install `coreutils` and make its `libexec/gnubin` available on `PATH` if needed.
 
    ```sh
    (cd open-math-agents && bash tools/oma.sh setup)
@@ -61,29 +123,20 @@ sh examples/offline/run.sh
    lean-proof queue checked "$id" .lean-proof/check-1/receipt.json
    ```
 
-   The default Formal Conjectures cache is `REPO/.oma/formal-conjectures`. Set `--cache` to reuse another pinned checkout. Checks using the same cache share a lock by default. Set `--lock` when coordinating separate caches or other local Lean processes. The checker operates in a private copy, which can take several gigabytes on filesystems without copy-on-write. Run third-party candidate code only in an environment where you trust it or have isolated it.
+   The checker uses a private copy of the pinned Formal Conjectures cache, which can take several gigabytes on a filesystem without copy-on-write. Use `--cache` to select an existing pinned cache and `--lock` if you need to share a lock with other local Lean work. Review any third-party code before running it.
 
-4. **Hand off and reconcile.** Refresh the screen before handoff. `lean-proof queue ready-line "$id"` verifies the stored proof and verdict hashes and outputs a TSV row for the operator. Follow the upstream workflow to file a PR, then record `published`, `merged`, and `credited` as you observe each event. Pass the PR number and `--evidence` to each command and the confirmed award as `--points` to `credited`.
+5. **Hand it off.** Refresh the screen and run `lean-proof queue ready-line "$id"` for the proof and receipt handoff. You handle worker launch, live claims, and publishing. Record the PR with `queue published`, then record `merged` and `credited` as they happen. `queue pending` and `queue metrics` show where things stand.
 
-   ```sh
-   lean-proof queue pending
-   lean-proof queue metrics
-   ```
+## Ranking and tracking
 
-## How ranking works
+The rank uses quoted points, the chance of finishing the route, the chance of submitting first, and the minutes you expect to spend writing and verifying. Use `queue rank --all` to see why a target is blocked. If you supply an operations journal with `queue rank --race-journal journal.jsonl`, the harness also estimates competition during the remaining work and factors in publication delay. Keep that race risk out of your own first-submission estimate when using the journal. Each line needs an exact `target`, a timezone-aware `utc` timestamp, a `status`, and a `command` or `event`.
 
-The base score is quoted points × route probability × first-submission probability × 60 ÷ total writing and verification minutes. Use `queue rank --all` to see why a target is blocked. If you have an operations journal, `queue rank --race-journal journal.jsonl` also estimates competition during the remaining work and adds an observed publication delay. Use a first-submission estimate that excludes that same race risk when enabling this option. The race estimate is a heuristic.
+The default queue is `.lean-proof/queue.sqlite3`. Put `--db PATH` after `lean-proof queue` to run a separate queue. Keep the queue and its evidence paths together. The defaults are five active workers and one hard-problem slot. Set `--slots` and `--hard-slots` before the queue subcommand to change them.
 
-Each row of that journal is a JSON object with an exact `target`, a timezone-aware `utc` timestamp, a `status`, and a `command` or `event`. The estimator uses lead claims, accepted checks, submissions, and observed exact duplicates or reductions that close a target while it is being worked.
-
-The default database is `.lean-proof/queue.sqlite3` relative to the current directory. Use `lean-proof queue --db PATH ...` for separate runs. Keep the database and its evidence directories together at their original paths. The queue defaults to five concurrent assignments, including at most one hard assignment. Set `--slots` and `--hard-slots` before the queue subcommand to choose limits for your run.
-
-`lean-proof match --repo open-math-agents --ref HEAD --output .lean-proof/matches.json` scans committed Lean signatures for possible proof transfers. Add `--mathlib /path/to/mathlib` to include Mathlib. Each match points to the donor revision and source blob. Review the math, attribution, and reuse terms before adapting a match.
-
-This release ships the local workflow and read-only screening. Worker launch, lease management, and publication are handled by the operator.
+If you're trying to see whether Search helps, run comparable batches with and without it. Give both batches the same worker and checker budgets. Count accepted checks per worker-hour and include the time spent on failed attempts. Track scout and review time too. The queue reports time from first assignment to the accepted check, so you can see when a quick final fix followed a long attempt. Leaderboard credit can arrive later.
 
 ## Development
 
-Run the offline tests with `python -m unittest discover -s tests -v` after installing the package. Tests use temporary databases, a mock checker, and local Git fixtures. For the toolchain integration, run the pinned checker workflow above against a real target.
+Run `python -m unittest discover -s tests -v`. The tests use temporary queues, mocked API responses, and local Git fixtures. If you find a bug, an exact target and a small public or synthetic reproduction go a long way.
 
-Contributions are welcome. Include an exact target, a minimal reproduction, and the relevant public or synthetic evidence when reporting a bug. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+[Apache-2.0 license](LICENSE) · [Notices](NOTICE)

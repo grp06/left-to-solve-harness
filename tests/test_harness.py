@@ -389,6 +389,7 @@ class Tests(unittest.TestCase):
             "#!/bin/bash\nset -eu\n"
             "test -f tools/oma_stage.lean\n"
             'test -z "${OMA_FC_TEMPLATE:-}"\n'
+            'test -z "${PARALLEL_API_KEY:-}"\n'
             'touch "$OMA_FC/checker-was-here"\n'
             f"""printf '%s\\n' '{verdict}' > "$2"\n"""
         )
@@ -401,7 +402,8 @@ class Tests(unittest.TestCase):
         proof.write_text("theorem demo : True := by trivial\n")
         result = self.root / "result"
         base = [*CLI, "check", "X", str(proof), str(result), "--repo", str(repo), "--cache", str(cache)]
-        env = {**os.environ, "ELAN_HOME": str(elan), "OMA_FC_TEMPLATE": "/dev/null"}
+        env = {**os.environ, "ELAN_HOME": str(elan), "OMA_FC_TEMPLATE": "/dev/null",
+               "PARALLEL_API_KEY": "test-key"}
         subprocess.run(base, env=env, check=True, capture_output=True, text=True)
         receipt = h.obj(result / "receipt.json")
         self.assertEqual(receipt["sha256"], h.file_digest(proof))

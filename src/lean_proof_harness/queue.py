@@ -161,11 +161,19 @@ def offer(conn, a):
         raise ValueError("price and writing/verification minutes must be positive and finite")
     if a.brief:
         path = local_path(a.brief)
-        row["source"] = {"path": path, "text": Path(path).read_text()}
+        row["source"] = {"path": path, "text": Path(path).read_text(encoding="utf-8")}
     if a.statement:
         row["source"] = {"text": a.statement}
     if not row.get("source", {}).get("text", "").strip():
         raise ValueError("provide --brief or --statement with the exact pinned target")
+    next_step = a.next
+    row.pop("scout_review", None)
+    if a.scout_review:
+        from .scout import ready_review
+
+        review = ready_review(a.scout_review, a.id, row["source"]["text"])
+        row["scout_review"] = review
+        next_step = review["next"]
     if (row["state"] == "assigned" and a.lane == "hard" and row.get("lane") != "hard"
             and sum(r["state"] == "assigned" and r["lane"] == "hard" for r in records(conn)) >= a.hard_slots):
         raise ValueError("all hard-problem slots are occupied")
@@ -176,8 +184,9 @@ def offer(conn, a):
     row.update(lane=a.lane, price={"points": a.points, "checked_at": checked_at,
                                   "source": price_source},
                estimates={"p_route": a.p_route, "p_first": a.p_first, "write_min": a.write,
-                          "verify_min": a.verify, "basis": a.basis}, next_step=a.next)
-    add_event(row, "estimate", price=row["price"], estimates=row["estimates"])
+                          "verify_min": a.verify, "basis": a.basis}, next_step=next_step)
+    add_event(row, "estimate", price=row["price"], estimates=row["estimates"],
+              **({"scout_review": row["scout_review"]} if a.scout_review else {}))
     save(conn, row)
     return {"id": a.id, "state": row["state"]}
 
@@ -673,9 +682,20 @@ def prompt(conn, a):
     inbox.mkdir(parents=True, exist_ok=True)
     source = inbox / "target.txt"
     source.write_text(row["source"]["text"])
+    prior_art = ""
+    if review := row.get("scout_review"):
+        notes = inbox / "prior-art.txt"
+        notes.write_text(
+            f"Target revision: {review['target']['ref']}\n"
+            f"Source: {review['url']}\nCitation: {review['citation']}\n"
+            f"What applies: {review['applies']}\nWhat remains: {review['gap']}\n",
+            encoding="utf-8",
+        )
+        prior_art = f"Read the reviewed source and remaining gap at {notes}.\n"
     return (
         f"Exact problem: {a.id}\n"
         f"Read the preserved target at {source}.\n"
+        f"{prior_art}"
         f"Time budget: {assignment['budget_min']} minutes. Start with: {row['next_step']}\n"
         "Compare prior results to every hypothesis and quantifier of this target. Use the pinned "
         "Lean project and report any counterexample screen with its domain, or a checked implication "
@@ -752,7 +772,9 @@ def parser():
     for name in ("p-route", "p-first", "write", "verify"):
         offer_p.add_argument(f"--{name}", type=float, required=True)
     offer_p.add_argument("--basis", required=True)
-    offer_p.add_argument("--next", required=True)
+    route = offer_p.add_mutually_exclusive_group(required=True)
+    route.add_argument("--next", help="first Lean step for the worker")
+    route.add_argument("--scout-review", help="ready review matching this exact target and statement")
     cp = sub.add_parser("competition", help="save coordinator's exact open/merged PR check")
     cp.add_argument("id")
     cp.add_argument("--open", type=natural, action="append", default=[])
