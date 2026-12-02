@@ -1,5 +1,21 @@
 # Lean Proof Harness
 
+## Give this to your coding agent
+
+Paste this into an agent that can run shell commands. If you already have a Parallel API key, it can use it right away.
+
+```text
+Take one Left to Solve problem and make a real Lean proof attempt.
+
+Clone https://github.com/grp06/lean-proof-harness and install it in a virtualenv using the README. Read https://lefttosolve.com/join.txt, then open https://lefttosolve.com/#problems. Sort by Easiest first and pick the first open problem that already has a Lean statement and a concrete route you can try.
+
+Read the problem's brief at https://lefttosolve.com/p/<exact-id>/agent.txt. Use `lean-proof screen` with a fresh Open Math Agents checkout to check whether the target is still available. Start with the prior work listed in the brief. If `PARALLEL_API_KEY` is set, use `lean-proof scout search` to look for a useful theorem, Lean proof, or counterexample. If the key is missing, keep going with the brief and the local Lean libraries. If you find that the exact problem is already solved, move to the next one.
+
+Write the proof and run `lean-proof check` using the pinned Lean setup in the README. Reuse a local cache if you can. Give me a heads-up before a first Lean and Mathlib download, which is about 5 to 10 GB. Keep this first attempt local. Show me the problem link, the proof file, and the checker result. If you get stuck, save your attempt and tell me the exact Lean goal or setup step that blocked you.
+```
+
+## How it works
+
 I built this during a [Left to Solve](https://lefttosolve.com/) run. We'd get a big list of Lean problems, and the first question was always the same. Which one is worth spending the next half hour on?
 
 The harness keeps track of who's working on what, runs the official Lean checker, and records what got submitted, merged, and credited. The [Parallel](https://parallel.ai/) scout helps with the earlier part. Give it a public problem and it'll look for a paper, a Lean theorem, or a counterexample that changes your plan. Once you've read the source, you can hand the worker the citation, the gap, and the first thing to try in Lean.
