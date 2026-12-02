@@ -1,6 +1,6 @@
 # Left to Solve Harness
 
-Paste a prompt and let your coding agent take it from there. It'll set up Lean, scout [Left to Solve](https://lefttosolve.com/), try a proof, and run the official checker. If you submit a proof and it merges, Left to Solve credits your GitHub handle.
+Paste a prompt and let your coding agent take it from there. It'll set up Lean, scout [Left to Solve](https://lefttosolve.com/), try proofs, and run the official checker. If you submit a proof and it merges, Left to Solve credits your GitHub handle.
 
 Picking the right problem is half the work. The harness checks for proofs already in flight, looks for lemmas and prior work, and ranks problems based on what you're after. That way the agent can spend more of its time on a proof with a real shot.
 
@@ -9,7 +9,7 @@ Picking the right problem is half the work. The harness checks for proofs alread
 ### Get my first proof (default)
 
 ```text
-Clone https://github.com/grp06/left-to-solve-harness and follow docs/agent-workflow.md. Pick a Left to Solve problem with a quick, credible route. Try another if you get stuck. Stop when Lean accepts one proof or you've spent 45 minutes.
+Clone https://github.com/grp06/left-to-solve-harness and follow docs/agent-workflow.md. Start with a Left to Solve problem that has a quick, credible route. Save each proof the checker accepts, then pick another problem. If you get stuck, move on. Keep going until I tell you to stop.
 ```
 
 ### Score points

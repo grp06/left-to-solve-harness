@@ -24,7 +24,7 @@ REDUCTION_BLOCKS = {"reduction-complete": "registered reduction already complete
                     "reduction-unknown": "registered reduction status unknown"}
 MODE_BUDGETS = {"first-proof": 20, "points": 30, "hard": 60}
 MODE_INSTRUCTIONS = {
-    "first-proof": "Take the shortest credible route to an accepted proof. If the route stalls, save the exact goal and stop.",
+    "first-proof": "Take the shortest credible route to an accepted proof. If it stalls, save the exact goal so the queue can move on.",
     "points": "Use the time budget to finish and check this proof. If the route no longer fits, save the blocker so the queue can move on.",
     "hard": "Start with the named milestone. Aim for a full proof or save a checked lemma, counterexample, or reduction with its exact scope.",
 }
@@ -777,7 +777,7 @@ def prompt(conn, a):
         f"Exact problem: {a.id}\n"
         f"Read the preserved target at {source}.\n"
         f"{prior_art}"
-        f"Time budget: {assignment['budget_min']} minutes. Start with: {row['next_step']}\n"
+        f"Attempt budget: {assignment['budget_min']} minutes. Start with: {row['next_step']}\n"
         f"{guidance}"
         "Compare prior results to every hypothesis and quantifier of this target. Use the pinned "
         "Lean project and report any counterexample screen with its domain, or a checked implication "
