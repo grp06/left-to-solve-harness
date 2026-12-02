@@ -9,19 +9,19 @@ Picking the right problem is half the work. The harness checks for proofs alread
 ### Get my first proof (default)
 
 ```text
-Clone https://github.com/grp06/lean-proof-harness and follow docs/agent-workflow.md. Pick a Left to Solve problem with a quick, credible route. Try another if you get stuck. Stop when Lean accepts one proof or you've spent 45 minutes.
+Clone https://github.com/grp06/left-to-solve-harness and follow docs/agent-workflow.md. Pick a Left to Solve problem with a quick, credible route. Try another if you get stuck. Stop when Lean accepts one proof or you've spent 45 minutes.
 ```
 
 ### Score points
 
 ```text
-Clone https://github.com/grp06/lean-proof-harness and follow docs/agent-workflow.md in points mode. Spend an hour on the proofs most likely to earn points for the time they take. Bring back the checked proofs and their point quotes.
+Clone https://github.com/grp06/left-to-solve-harness and follow docs/agent-workflow.md in points mode. Spend an hour on the proofs most likely to earn points for the time they take. Bring back the checked proofs and their point quotes.
 ```
 
 ### Take on a hard problem
 
 ```text
-Clone https://github.com/grp06/lean-proof-harness and follow docs/agent-workflow.md in hard mode. Spend an hour on one genuinely open problem. If you can't finish, bring back a checked lemma, reduction, or counterexample that makes the next attempt easier.
+Clone https://github.com/grp06/left-to-solve-harness and follow docs/agent-workflow.md in hard mode. Spend an hour on one genuinely open problem. If you can't finish, bring back a checked lemma, reduction, or counterexample that makes the next attempt easier.
 ```
 
 Search uses the free Parallel MCP.
