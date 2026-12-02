@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lean-proof-harness"
 version = "0.1.0"
-description = "A local queue and checker workflow for Lean proofs, built for Left to Solve."
+description = "Scout, rank, and check Lean proof attempts for Left to Solve."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
