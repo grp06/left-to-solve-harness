@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lean-proof-harness"
+version = "0.1.0"
+description = "A local queue and checker workflow for Lean proofs, built for Left to Solve."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "George Pickett"}]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.scripts]
+lean-proof = "lean_proof_harness.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

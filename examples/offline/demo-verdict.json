@@ -1,0 +1,8 @@
+{
+  "problem": "demo",
+  "file": "proofs/demo.lean",
+  "type": "proof",
+  "ok": true,
+  "verdict": "accepted",
+  "reason": "Synthetic receipt for the offline example"
+}

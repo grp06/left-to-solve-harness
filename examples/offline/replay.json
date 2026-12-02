@@ -1,0 +1,10 @@
+{
+  "id": "demo",
+  "synthetic": true,
+  "proof_sha256": "202d77edda34ade1c3739c3f0098226ee9a9ba1531fae59366041c3beaf5566b",
+  "verdict_sha256": "8832ae24d8490e7c82b69b84ac6e9966dadac9504a4fb2acdb86f308ba1b09a3",
+  "artifacts": {
+    "proof": "demo.lean",
+    "ci_verdict": "demo-verdict.json"
+  }
+}

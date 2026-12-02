@@ -1,0 +1,6 @@
+Lean Proof Harness
+Copyright 2026 George Pickett
+
+This project was built for the Left to Solve / Open Math Agents workflow.
+The Open Math Agents checker and the Lean, Mathlib, and Formal Conjectures
+dependencies are obtained separately and remain under their respective licenses.
