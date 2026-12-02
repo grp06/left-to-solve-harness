@@ -2,14 +2,16 @@
 
 ## Give this to your coding agent
 
-Paste this into an agent that can run shell commands. If you already have a Parallel API key, it can use it right away.
+Paste this into your coding agent to start a proof attempt. Free Parallel search is built in, so you can start without an account or API key.
 
 ```text
 Take one Left to Solve problem and make a real Lean proof attempt.
 
 Clone https://github.com/grp06/lean-proof-harness and install it in a virtualenv using the README. Read https://lefttosolve.com/join.txt, then open https://lefttosolve.com/#problems. Sort by Easiest first and pick the first open problem that already has a Lean statement and a concrete route you can try.
 
-Read the problem's brief at https://lefttosolve.com/p/<exact-id>/agent.txt. Use `lean-proof screen` with a fresh Open Math Agents checkout to check whether the target is still available. If someone has already solved that exact problem or has a proof PR open, move to the next one. Start with the prior work listed in the brief. If `PARALLEL_API_KEY` is set, use `lean-proof scout search` to look for a useful theorem, Lean proof, or counterexample. If the key is missing, keep going with the brief and the local Lean libraries.
+Read the problem's brief at https://lefttosolve.com/p/<exact-id>/agent.txt. Use `lean-proof screen` with a fresh Open Math Agents checkout to check whether the target is still available. If someone has already solved that exact problem or has a proof PR open, move to the next one.
+
+Start with the prior work in the brief. Run `lean-proof scout search` to look for a useful theorem, Lean proof, or counterexample, then use `lean-proof scout extract` to read the best sources. The scout uses free Parallel MCP when there is no API key. If search is unavailable, keep working from the brief and local Lean libraries. If you hit the free limit, point me to the README's MCP sign-in instructions or https://platform.parallel.ai for more access.
 
 Write the proof and run `lean-proof check` using the pinned Lean setup in the README. Reuse a local cache if you can. Give me a heads-up before a first Lean and Mathlib download, which is about 5 to 10 GB. Keep this first attempt local. Show me the problem link, the proof file, and the checker result. If you get stuck, save your attempt and tell me the exact Lean goal or setup step that blocked you.
 ```
@@ -37,18 +39,7 @@ If you want to see the queue and handoff first, run `sh examples/offline/run.sh`
 
 ## Try Parallel Search
 
-### Set up your key
-
-Sign in to the [Parallel Platform](https://platform.parallel.ai/), open **API Keys**, and create a key. In Bash or Zsh, run this and paste the key when prompted. Your terminal hides it as you type, and the export is available in this shell session.
-
-```bash
-printf 'Parallel API key: '
-IFS= read -r -s PARALLEL_API_KEY
-printf '\n'
-export PARALLEL_API_KEY
-```
-
-If you already have a key in a password manager or a secret store, export it as `PARALLEL_API_KEY`. Each `scout search` makes one Advanced Search request. `scout extract` fetches the one or two URLs you pick. See [Parallel's pricing](https://docs.parallel.ai/getting-started/pricing).
+The scout can search and read pages for free through Parallel MCP. Just install the harness and run the commands below. If you've already exported `PARALLEL_API_KEY`, the same commands use your key for Advanced Search and Extract. [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) · [Parallel pricing](https://docs.parallel.ai/getting-started/pricing)
 
 ### Search for a way into the problem
 
@@ -73,10 +64,10 @@ Search adds the problem ID as a keyword query and gives Parallel the statement a
 
 ### Read the source before handing it off
 
-Find Li's paper (`arxiv.org/html/2609.32140v1`) in the numbered results. It was third when I ran this. Set `source_number` to its number in your results, which may come back in a different order. You can pass two numbers to Extract if you want to compare routes.
+Find Li's paper (`arxiv.org/html/2609.32140v1`) in the numbered results. It came up first when I ran this through the free MCP. Set `source_number` to its number in your results, which may come back in a different order. You can pass two numbers to Extract if you want to compare routes.
 
 ```sh
-source_number=3
+source_number=1
 lean-proof scout extract .lean-proof/scout/306-search.json "$source_number" \
   --focus "Find the theorem, its hypotheses, and any remaining Lean dependency." \
   --output .lean-proof/scout/306-extract.json
@@ -98,6 +89,19 @@ lean-proof scout review .lean-proof/scout/306-extract.json "$source_number" \
 ```
 
 Use `partial` to save a lead with a gap you're still investigating and `ruled-out` to save why a route fails. Use `ready` when you've checked the assumptions and have a concrete first Lean step worth assigning. That review can go into the queue. Saved search, extract, and review files are reusable, and the CLI asks for a new output path each time.
+
+### If you need more searches
+
+Free MCP has a rate limit. You can keep working from the brief and local Lean libraries while it resets. For higher limits in the scout, open **API Keys** in your Parallel account and create a key. If you'd like Parallel's search tools directly in your coding agent, connect the MCP there and use its browser sign-in for higher limits. Searches with a key or a signed-in account may use your plan's credits or incur charges. [Parallel Platform](https://platform.parallel.ai/) · [Connect Parallel to your agent](https://parallel.ai/mcp) · [MCP sign-in](https://docs.parallel.ai/integrations/mcp/quickstart#oauth-sign-in)
+
+To use your key with the scout, paste it at this prompt in Bash or Zsh. The terminal hides it as you type and keeps it available for this shell session.
+
+```bash
+printf 'Parallel API key: '
+IFS= read -r -s PARALLEL_API_KEY
+printf '\n'
+export PARALLEL_API_KEY
+```
 
 ## Take a target through the harness
 

@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urldefrag, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import queue
+from . import parallel_mcp, queue
 
 API = "https://api.parallel.ai/v1"
 COMPETITION_REPOS = {queue.UPSTREAM.lower(), "guillaumebaud-coder/open-math-agents"}
@@ -20,29 +20,45 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request(endpoint, payload):
-    key = os.environ.get("PARALLEL_API_KEY", "").strip()
-    if not key:
-        raise ValueError("set PARALLEL_API_KEY before calling Parallel")
+def api_request(opener, key, endpoint, payload):
     req = Request(f"{API}/{endpoint}", data=json.dumps(payload).encode(),
                   headers={"Content-Type": "application/json", "x-api-key": key})
     try:
-        with build_opener(NoRedirect()).open(req, timeout=70) as response:
+        with opener.open(req, timeout=70) as response:
             body = json.loads(response.read(262144))
     except HTTPError as error:
         hint = {
             401: "Check PARALLEL_API_KEY.",
+            402: "Check your credits or billing at https://platform.parallel.ai.",
             403: "Check the key's access to the API.",
             429: "Retry after the rate limit resets.",
         }.get(error.code, "Check the request and try again.")
         raise ValueError(f"Parallel {endpoint} returned HTTP {error.code}. {hint}") from None
     except (URLError, TimeoutError):
-        raise ValueError(f"could not reach Parallel {endpoint}; check the connection and try again") from None
+        raise ValueError(f"Could not reach Parallel {endpoint}. Check the connection and try again.") from None
     except ValueError:
         raise ValueError(f"Parallel {endpoint} returned invalid JSON") from None
+    return body
+
+
+def request(endpoint, payload):
+    opener = build_opener(NoRedirect())
+    key = os.environ.get("PARALLEL_API_KEY", "").strip()
+    if key:
+        body = api_request(opener, key, endpoint, payload)
+        transport = "api"
+    else:
+        arguments = {"objective": payload["objective"]}
+        if "search_queries" in payload:
+            arguments["search_queries"] = payload["search_queries"]
+        if endpoint == "extract":
+            arguments.update(urls=payload["urls"], objective=arguments["objective"][:200])
+        tool = {"search": "web_search", "extract": "web_fetch"}[endpoint]
+        body = parallel_mcp.call(opener, tool, arguments)
+        transport = "mcp"
     if not isinstance(body, dict) or not isinstance(body.get("results"), list):
         raise ValueError(f"Parallel {endpoint} response is missing results")
-    return body
+    return {**body, "transport": transport}
 
 
 def source_url(value):
@@ -108,12 +124,13 @@ def search(args):
             "lefttosolve.com", *(f"github.com/{repo}" for repo in sorted(COMPETITION_REPOS)),
         ]}},
     })
-    sources = compact_sources(body["results"])
+    sources = list(compact_sources(body["results"]).values())[:7]
     return {
         "kind": "parallel-search", "at": queue.now(),
         "target": {"id": problem, "ref": args.ref, "statement_sha256": queue.digest(statement.encode())},
         "queries": queries, "focus": args.focus, "search_id": body.get("search_id"),
-        "sources": [{"number": i, **source} for i, source in enumerate(sources.values(), 1)],
+        "transport": body.get("transport"),
+        "sources": [{"number": i, **source} for i, source in enumerate(sources, 1)],
     }
 
 
@@ -150,7 +167,7 @@ def extract(args):
     return {
         "kind": "parallel-extract", "at": queue.now(), "target": evidence["target"],
         "search_id": evidence["search_id"], "extract_id": body.get("extract_id"),
-        "queries": evidence.get("queries"), "focus": objective,
+        "queries": evidence.get("queries"), "focus": objective, "transport": body.get("transport"),
         "sources": [
             {**source, **extracted.get(source["url"], {}), "extracted": source["url"] in extracted}
             for source in chosen
@@ -201,7 +218,7 @@ def main(argv=None):
     find.add_argument("--ref", type=nonempty, required=True, help="public target revision or version")
     find.add_argument("--query", type=nonempty, action="append", required=True, help="short keyword query")
     find.add_argument("--focus", type=nonempty, help="specific remaining public math to find")
-    read = sub.add_parser("extract", help="read one or two numbered sources with Parallel Extract")
+    read = sub.add_parser("extract", help="read one or two numbered sources with Parallel")
     read.add_argument("evidence", type=Path)
     read.add_argument("number", type=queue.natural, nargs="+")
     read.add_argument("--focus", type=nonempty, help="the exact condition to look for in these sources")
